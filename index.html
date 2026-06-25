@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Alpaca Paper Bot — Dashboard</title>
+<style>
+  :root {
+    --bg:       #0d1117;
+    --surface:  #161b22;
+    --border:   #30363d;
+    --text:     #e6edf3;
+    --muted:    #8b949e;
+    --green:    #3fb950;
+    --red:      #f85149;
+    --yellow:   #d29922;
+    --blue:     #58a6ff;
+    --purple:   #bc8cff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 14px;
+    min-height: 100vh;
+  }
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  header h1 { font-size: 18px; font-weight: 600; letter-spacing: .5px; }
+  header h1 span { color: var(--blue); }
+  #status-pill {
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--border);
+    color: var(--muted);
+  }
+  #status-pill.running  { background: #1a3a1a; color: var(--green); }
+  #status-pill.halted   { background: #3a1a1a; color: var(--red); }
+  #status-pill.closed   { background: #2a2a1a; color: var(--yellow); }
+
+  .grid { display: grid; gap: 16px; padding: 20px 24px; }
+  .row-4 { grid-template-columns: repeat(4, 1fr); }
+  .row-2 { grid-template-columns: 1fr 1fr; }
+  .row-3 { grid-template-columns: 2fr 1fr 1fr; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 18px;
+  }
+  .card h3 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .big-num {
+    font-size: 28px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .pos  { color: var(--green); }
+  .neg  { color: var(--red); }
+  .warn { color: var(--yellow); }
+
+  /* Sparkline */
+  .sparkline-wrap { width: 100%; height: 60px; margin-top: 10px; }
+  svg.spark { width: 100%; height: 60px; }
+  .spark path { fill: none; stroke: var(--blue); stroke-width: 1.5px; }
+  .spark polygon { fill: rgba(88,166,255,0.12); }
+
+  /* Drawdown bar */
+  .dd-bar-bg {
+    background: var(--border);
+    border-radius: 4px;
+    height: 8px;
+    margin-top: 10px;
+    overflow: hidden;
+  }
+  .dd-bar-fill {
+    height: 100%;
+    border-radius: 4px;
+    background: var(--green);
+    transition: width .4s, background .4s;
+  }
+
+  /* Positions table */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { color: var(--muted); font-size: 11px; text-transform: uppercase;
+       letter-spacing: .8px; padding: 6px 8px; text-align: left;
+       border-bottom: 1px solid var(--border); }
+  td { padding: 8px 8px; border-bottom: 1px solid var(--border); }
+  tr:last-child td { border-bottom: none; }
+
+  /* Trade feed */
+  .trade-item {
+    display: flex; justify-content: space-between;
+    padding: 7px 0; border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .trade-item:last-child { border-bottom: none; }
+  .trade-buy  { color: var(--green); }
+  .trade-sell { color: var(--red); }
+
+  /* Strategy badges */
+  .badge {
+    display: inline-block;
+    padding: 2px 8px; border-radius: 4px;
+    font-size: 11px; font-weight: 600;
+    background: rgba(88,166,255,0.15);
+    color: var(--blue);
+    margin: 2px;
+  }
+  .badge.pass { background: rgba(63,185,80,0.15); color: var(--green); }
+  .badge.fail { background: rgba(248,81,73,0.15);  color: var(--red); }
+
+  #last-updated { font-size: 11px; color: var(--muted); padding: 0 24px 16px; }
+
+  @media (max-width: 900px) {
+    .row-4 { grid-template-columns: 1fr 1fr; }
+    .row-3 { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 500px) {
+    .row-4, .row-2 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📈 <span>Alpaca</span> Paper Bot</h1>
+  <div id="status-pill">Connecting…</div>
+</header>
+
+<!-- Row 1: key metrics -->
+<div class="grid row-4">
+  <div class="card">
+    <h3>Portfolio Value</h3>
+    <div class="big-num" id="portfolio">—</div>
+    <div class="sub" id="portfolio-sub">Starting: $100,000</div>
+  </div>
+  <div class="card">
+    <h3>Total P&amp;L</h3>
+    <div class="big-num" id="pnl">—</div>
+    <div class="sub" id="pnl-sub">vs. starting cash</div>
+  </div>
+  <div class="card">
+    <h3>Drawdown</h3>
+    <div class="big-num" id="drawdown">—</div>
+    <div class="dd-bar-bg"><div class="dd-bar-fill" id="dd-bar" style="width:0%"></div></div>
+    <div class="sub" id="dd-limit">Limit: 10% → halt</div>
+  </div>
+  <div class="card">
+    <h3>Cash Available</h3>
+    <div class="big-num" id="cash">—</div>
+    <div class="sub" id="resets-count">Resets: 0</div>
+  </div>
+</div>
+
+<!-- Row 2: sparkline + strategies -->
+<div class="grid row-2">
+  <div class="card">
+    <h3>Portfolio History</h3>
+    <div class="sparkline-wrap" id="spark-wrap">
+      <svg class="spark" id="spark" viewBox="0 0 400 60" preserveAspectRatio="none"></svg>
+    </div>
+    <div class="sub">Each dot = one state snapshot</div>
+  </div>
+  <div class="card">
+    <h3>Active Strategies</h3>
+    <div id="strategies-list"><span class="warn">Loading…</span></div>
+  </div>
+</div>
+
+<!-- Row 3: positions + trade feed -->
+<div class="grid row-3">
+  <div class="card">
+    <h3>Open Positions</h3>
+    <table id="positions-table">
+      <thead>
+        <tr><th>Symbol</th><th>Qty</th><th>Entry</th><th>Current</th><th>P&amp;L</th></tr>
+      </thead>
+      <tbody id="positions-body">
+        <tr><td colspan="5" style="color:var(--muted)">No positions</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h3>Recent Trades</h3>
+    <div id="trade-feed"><span style="color:var(--muted)">No trades yet</span></div>
+  </div>
+  <div class="card">
+    <h3>Risk Monitor</h3>
+    <div id="risk-panel"></div>
+  </div>
+</div>
+
+<div id="last-updated">Last updated: —</div>
+
+<script>
+const STARTING_CASH = 100000;
+const portfolioHistory = [];
+const MAX_HISTORY = 200;
+
+function fmt$(n) {
+  if (n == null) return '—';
+  return '$' + Number(n).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+}
+function fmtPct(n) {
+  if (n == null) return '—';
+  return (n >= 0 ? '+' : '') + Number(n).toFixed(2) + '%';
+}
+
+function drawSparkline(values) {
+  const svg = document.getElementById('spark');
+  if (values.length < 2) { svg.innerHTML = ''; return; }
+
+  const W = 400, H = 60, pad = 4;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const range = max - min || 1;
+
+  const pts = values.map((v, i) => {
+    const x = pad + (i / (values.length - 1)) * (W - pad * 2);
+    const y = H - pad - ((v - min) / range) * (H - pad * 2);
+    return [x, y];
+  });
+
+  const pathD = pts.map((p, i) => (i === 0 ? `M${p[0]},${p[1]}` : `L${p[0]},${p[1]}`)).join(' ');
+  const polyPts = [...pts, [pts[pts.length-1][0], H], [pts[0][0], H]]
+    .map(p => p.join(',')).join(' ');
+
+  svg.innerHTML = `
+    <polygon points="${polyPts}" />
+    <path d="${pathD}" />
+  `;
+}
+
+function updateUI(state) {
+  // Status pill
+  const pill = document.getElementById('status-pill');
+  pill.textContent = state.status || 'unknown';
+  pill.className = '';
+  if (state.status === 'running') pill.classList.add('running');
+  else if (state.status === 'halted') pill.classList.add('halted');
+  else if (state.status === 'market_closed') pill.classList.add('closed');
+
+  // Portfolio
+  const pv = state.portfolio || 0;
+  document.getElementById('portfolio').textContent = fmt$(pv);
+
+  // P&L
+  const pnl = pv - STARTING_CASH;
+  const pnlPct = (pnl / STARTING_CASH) * 100;
+  const pnlEl = document.getElementById('pnl');
+  pnlEl.textContent = fmt$(pnl);
+  pnlEl.className = 'big-num ' + (pnl >= 0 ? 'pos' : 'neg');
+  document.getElementById('pnl-sub').textContent = fmtPct(pnlPct);
+
+  // Drawdown
+  const dd = state.drawdown || 0;
+  document.getElementById('drawdown').textContent = dd.toFixed(2) + '%';
+  const ddEl = document.getElementById('drawdown');
+  ddEl.className = 'big-num ' + (dd > 7 ? 'neg' : dd > 4 ? 'warn' : 'pos');
+  const bar = document.getElementById('dd-bar');
+  const barWidth = Math.min(100, (dd / 10) * 100);
+  bar.style.width = barWidth + '%';
+  bar.style.background = dd > 7 ? 'var(--red)' : dd > 4 ? 'var(--yellow)' : 'var(--green)';
+
+  // Cash
+  document.getElementById('cash').textContent = fmt$(state.cash);
+  const risk = state.risk || {};
+  document.getElementById('resets-count').textContent = `Resets: ${risk.reset_count || 0}`;
+
+  // Sparkline
+  portfolioHistory.push(pv);
+  if (portfolioHistory.length > MAX_HISTORY) portfolioHistory.shift();
+  drawSparkline(portfolioHistory);
+
+  // Strategies
+  const strategies = state.active_strategies || [];
+  const stratEl = document.getElementById('strategies-list');
+  if (strategies.length === 0) {
+    stratEl.innerHTML = '<span class="warn">No approved strategies — monitoring only</span>';
+  } else {
+    stratEl.innerHTML = strategies.map(s =>
+      `<span class="badge pass">${s.strategy} / ${s.symbol}</span>
+       <span class="sub" style="display:inline-block;margin-left:4px">
+         Sharpe: ${s.sharpe} | Win: ${(s.win_rate*100).toFixed(0)}%
+       </span><br>`
+    ).join('');
+  }
+
+  // Positions
+  const positions = state.positions || [];
+  const tbody = document.getElementById('positions-body');
+  if (positions.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted)">No open positions</td></tr>';
+  } else {
+    tbody.innerHTML = positions.map(p => `
+      <tr>
+        <td><strong>${p.symbol}</strong></td>
+        <td>${Number(p.qty).toFixed(4)}</td>
+        <td>${fmt$(p.avg_entry)}</td>
+        <td>${fmt$(p.current_price)}</td>
+        <td class="${p.unrealized_pnl >= 0 ? 'pos' : 'neg'}">
+          ${fmt$(p.unrealized_pnl)}<br>
+          <small>${fmtPct(p.unrealized_pct)}</small>
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  // Risk panel
+  document.getElementById('risk-panel').innerHTML = `
+    <div class="sub">Peak value</div>
+    <div style="font-size:16px;font-weight:600">${fmt$(state.drawdown_peak)}</div>
+    <br>
+    <div class="sub">Drawdown limit</div>
+    <div style="font-size:16px;font-weight:600">10.0%</div>
+    <br>
+    <div class="sub">Cooldown</div>
+    <div style="font-size:13px">${risk.in_cooldown ? `<span class="warn">⏸ Until ${risk.cooldown_until}</span>` : '<span class="pos">✅ Active</span>'}</div>
+    <br>
+    <div class="sub">Total resets</div>
+    <div style="font-size:16px;font-weight:600">${risk.reset_count || 0}</div>
+  `;
+
+  // Timestamp
+  document.getElementById('last-updated').textContent =
+    'Last updated: ' + new Date().toLocaleTimeString();
+}
+
+async function fetchTrades() {
+  try {
+    const r = await fetch('/api/trades');
+    const data = await r.json();
+    const trades = (data.trades || []).reverse().slice(0, 15);
+    const feed = document.getElementById('trade-feed');
+    if (trades.length === 0) {
+      feed.innerHTML = '<span style="color:var(--muted)">No trades yet</span>';
+      return;
+    }
+    feed.innerHTML = trades.map(t => `
+      <div class="trade-item">
+        <span class="${t.side === 'buy' ? 'trade-buy' : 'trade-sell'}">
+          ${t.side?.toUpperCase() || t.action?.toUpperCase() || '?'} ${t.symbol}
+        </span>
+        <span style="color:var(--muted)">${new Date(t.timestamp).toLocaleTimeString()}</span>
+      </div>
+    `).join('');
+  } catch(e) {}
+}
+
+async function poll() {
+  try {
+    const r = await fetch('/api/state');
+    const state = await r.json();
+    updateUI(state);
+  } catch(e) {
+    document.getElementById('status-pill').textContent = 'API offline';
+  }
+  await fetchTrades();
+}
+
+// Poll every 5 seconds
+poll();
+setInterval(poll, 5000);
+</script>
+</body>
+</html>
